@@ -12,8 +12,8 @@ on:
         default: false
 
 env:
-  IMAGE_BE: ghcr.io/csid-dgu/2026-2-cecd2-1-uhoo-08/be
-  IMAGE_AI: ghcr.io/csid-dgu/2026-2-cecd2-1-uhoo-08/ai
+  IMAGE_BE: ghcr.io/hwadam-care/hwadam/be
+  IMAGE_AI: ghcr.io/hwadam-care/hwadam/ai
 
 jobs:
   changes:
