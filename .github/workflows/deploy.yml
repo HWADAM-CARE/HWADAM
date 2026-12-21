@@ -12,26 +12,38 @@ on:
         default: false
 
 env:
-  IMAGE_BE: ghcr.io/csid-dgu/2026-2-cecd2-1-uhoo-08/be
-  IMAGE_AI: ghcr.io/csid-dgu/2026-2-cecd2-1-uhoo-08/ai
+  IMAGE_BE: ghcr.io/hwadam-care/hwadam/be
+  IMAGE_AI: ghcr.io/hwadam-care/hwadam/ai
 
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read      # 지난 배포 기록 조회에 사용
     outputs:
-      ai: ${{ steps.filter.outputs.ai }}
+      ai: ${{ steps.ai.outputs.ai }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
-        id: filter
         with:
-          # 직전 main 과 비교한다. base 를 비우면 레포 기본 브랜치(develop)와 비교하는데,
-          # develop → main 배포 PR 을 머지하면 둘이 같아져 "바뀐 파일 0개"가 되고 AI 빌드를
-          # 건너뛴다(#236). 수동 실행에는 before 가 없으므로 지금처럼 force_ai 를 쓴다.
-          base: ${{ github.event.before }}
-          filters: |
-            ai:
-              - 'AI/**'
+          fetch-depth: 0
+
+      # 마지막으로 성공한 배포와 비교한다. 직전 main 과 비교하면 배포가 실패했을 때
+      # 그 안의 AI 변경이 다음 배포에서 빠진다.
+      # 성공한 배포가 없거나 비교할 수 없으면 AI 도 빌드한다.
+      - name: AI 변경 확인
+        id: ai
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BASE=$(gh run list --workflow deploy.yml --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
+          if [ -n "$BASE" ] && git diff --quiet "$BASE" HEAD -- AI; then
+            AI=false
+          else
+            AI=true
+          fi
+          echo "비교 기준: ${BASE:-없음}, AI 빌드: $AI"
+          echo "ai=$AI" >> "$GITHUB_OUTPUT"
 
   build:
     needs: changes     # AI 이미지 조건부 빌드 판단에만 사용
