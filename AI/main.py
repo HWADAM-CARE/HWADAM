@@ -1,11 +1,9 @@
 import asyncio
 import logging
-import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from config import settings
 from api.internal.recognize_router import router as recognize_router
 from api.internal.agent_router import router as agent_router
 from api.search_router import router as search_router
@@ -14,12 +12,10 @@ from api.care.router import router as care_router
 from api.internal.v2 import router as v2_router
 from services.influencer_collector import run_schedule
 from services.env_collector import run_schedule as run_env_schedule
+from services.tracing import setup_tracing
 
-# LangSmith 트레이싱 활성화 (LANGSMITH_API_KEY가 있을 때만)
-if settings.LANGSMITH_API_KEY:
-    os.environ["LANGCHAIN_TRACING_V2"] = "true"
-    os.environ["LANGCHAIN_API_KEY"] = settings.LANGSMITH_API_KEY
-    os.environ["LANGCHAIN_PROJECT"] = settings.LANGSMITH_PROJECT
+# LangSmith 기록 켜기 (LANGSMITH_API_KEY 가 있을 때만)
+setup_tracing()
 
 logger = logging.getLogger(__name__)
 
