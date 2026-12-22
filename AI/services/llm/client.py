@@ -21,6 +21,7 @@ Vertex AI 로 부른다(services.llm.vertex). 부르는 쪽 코드는 같다.
     답 = await llm.chat(system="...", user="...", images=[LLMImage(사진, "image/jpeg")])
 
 호출마다 모델, 토큰 수, 걸린 시간을 기록한다(services.llm.usage).
+LangSmith 를 켜 두었으면(services.tracing) 보낸 글과 받은 답도 거기에 남는다.
 """
 from __future__ import annotations
 
@@ -33,6 +34,7 @@ from enum import Enum
 from functools import lru_cache
 from typing import Any, Dict, Optional, Sequence
 
+from langsmith import get_current_run_tree, traceable
 from openai import OpenAI
 
 from config import settings
@@ -172,6 +174,27 @@ class _OpenAIChat:
         return resp.choices[0].message.content or "", *token_counts(getattr(resp, "usage", None))
 
 
+def _기록할_입력(입력: Dict[str, Any]) -> Dict[str, Any]:
+    """LangSmith 에 남길 입력. 사진은 원본 대신 형식과 크기만 남긴다."""
+    사진들 = 입력.get("images") or ()
+    글 = "\n".join([
+        *(f"[사진 {사진.mime_type}, {len(사진.data)}바이트]" for 사진 in 사진들),
+        입력["user"],
+    ])
+    옵션 = {
+        이름: 입력[이름]
+        for 이름 in ("response_json", "temperature", "timeout", "schema", "max_retries")
+        if 입력.get(이름) is not None
+    }
+    return {
+        "messages": [
+            {"role": "system", "content": 입력["system"]},
+            {"role": "user", "content": 글},
+        ],
+        **옵션,
+    }
+
+
 class LLMClient:
     """채팅 호출 래퍼. 동기 SDK를 to_thread로 감싸 async 노출."""
 
@@ -194,6 +217,7 @@ class LLMClient:
         # 기록에 남길 역할 이름. 역할 없이 직접 만든 클라이언트면 비워 둔다.
         self._role = role.value if role is not None else ""
 
+    @traceable(run_type="llm", name="LLMClient.chat", process_inputs=_기록할_입력)
     async def chat(
         self,
         system: str,
@@ -255,6 +279,20 @@ class LLMClient:
             seconds=time.perf_counter() - 시작,
             ok=ok,
         ))
+        self._추적에_남기기(입력, 출력, ok)
+
+    def _추적에_남기기(self, 입력: int, 출력: int, ok: bool) -> None:
+        """LangSmith 기록에 역할, 모델, 토큰 수를 붙인다. 기록이 꺼져 있으면 넘어간다."""
+        실행 = get_current_run_tree()
+        if 실행 is None:
+            return
+        실행.add_metadata({"role": self._role, "ls_model_name": self._model})
+        if ok:
+            실행.set(usage_metadata={
+                "input_tokens": 입력,
+                "output_tokens": 출력,
+                "total_tokens": 입력 + 출력,
+            })
 
     async def chat_json(
         self,
